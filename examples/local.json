@@ -1,0 +1,11 @@
+{
+  "Active": "disk-1",
+  "Stores": {
+    "disk-1": {
+      "Driver": "local",
+      "Root": "/var/lib/private-storage",
+      "SigningKey": "",
+      "PublicEndpoint": "https://files.example.com/api/storage/local"
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "Active": "s3-main",
+  "Stores": {
+    "s3-main": {
+      "Driver": "s3",
+      "Region": "us-east-1",
+      "Bucket": "recordings-example",
+      "Endpoint": "https://s3.internal.example.com",
+      "PublicEndpoint": "https://s3.example.com",
+      "PathStyle": true,
+      "AccessKey": "",
+      "Secret": ""
+    }
+  }
+}
