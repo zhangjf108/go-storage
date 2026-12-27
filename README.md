@@ -3,7 +3,7 @@
 Go 1.27 对象存储 SDK，支持本地目录和 S3 兼容服务。
 
 ```sh
-go get github.com/zhangjf108/go-storage@v0.2.1
+go get github.com/zhangjf108/go-storage@v0.2.2
 ```
 
 使用 `import "github.com/zhangjf108/go-storage"`，包名为 storage。
@@ -39,6 +39,8 @@ Get 接受单段 HTTP Range 或空字符串，调用方关闭返回的 Body。�
 ## S3 播放域名
 
 `PublicEndpoint` 填写已绑定桶的完整播放地址，例如 `https://zross.zuoring.com`。签名时直接使用该地址和对象键，不再向域名或路径添加桶名。若原先填写的是公共 S3 服务地址，请改为包含桶名的完整地址。留空时沿用读写端点和 `PathStyle` 的寻址规则。
+
+使用反向代理时，设置 `SignEndpoint` 为带桶名的完整 HTTPS 源站地址，`PublicEndpoint` 为代理地址。SDK 使用源站地址签名，再替换协议和主机。两者的路径必须一致。Nginx 应恢复签名时的 Host，保留请求路径和查询参数。只设置 SignEndpoint 时直接返回源站签名链接。两项都留空时使用 Endpoint 和 PathStyle。
 
 ## S3 业务前缀
 

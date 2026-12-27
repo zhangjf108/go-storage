@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -24,6 +25,7 @@ type remote struct {
 	client         *s3.Client
 	signer         *s3.PresignClient
 	bucket         *string
+	public         *url.URL
 }
 
 type publicEndpointResolver struct{}
@@ -51,10 +53,16 @@ func newRemote(c Config) *remote {
 	}
 	api := client(c.Endpoint, false)
 	play := api
-	if c.PublicEndpoint != "" {
+	var public *url.URL
+	if c.SignEndpoint != "" {
+		play = client(c.SignEndpoint, true)
+		if c.PublicEndpoint != "" {
+			public, _ = url.Parse(c.PublicEndpoint)
+		}
+	} else if c.PublicEndpoint != "" {
 		play = client(c.PublicEndpoint, true)
 	}
-	return &remote{c.PreferChecksum, api, s3.NewPresignClient(play), &c.Bucket}
+	return &remote{c.PreferChecksum, api, s3.NewPresignClient(play), &c.Bucket, public}
 }
 
 func classify(e error) error {
@@ -129,7 +137,16 @@ func (r *remote) sign(ctx context.Context, k string, ttl time.Duration, download
 	if e != nil {
 		return "", e
 	}
-	return out.URL, nil
+	if r.public == nil {
+		return out.URL, nil
+	}
+	// The reverse proxy restores the signed Host and forwards the original URI.
+	u, err := url.Parse(out.URL)
+	if err != nil {
+		return "", err
+	}
+	u.Scheme, u.Host = r.public.Scheme, r.public.Host
+	return u.String(), nil
 }
 
 const partSize = 16 << 20

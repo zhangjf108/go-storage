@@ -25,7 +25,7 @@ var (
 
 type Config struct {
 	Driver, Region, Bucket, Endpoint, PublicEndpoint string
-	Prefix                                          string
+	Prefix, SignEndpoint                            string
 	AccessKey, Secret, SessionToken                  string
 	PathStyle                                        bool
 	PreferChecksum                                   bool
@@ -62,9 +62,16 @@ func New(c Config) (*Store, error) {
 		if c.Bucket == "" || c.Region == "" || c.AccessKey == "" || c.Secret == "" {
 			return nil, errors.New("storage: missing S3 settings")
 		}
-		for _, v := range []string{c.Endpoint, c.PublicEndpoint} {
+		for _, v := range []string{c.Endpoint, c.PublicEndpoint, c.SignEndpoint} {
 			if v != "" && !validURL(v) {
 				return nil, errors.New("storage: invalid S3 endpoint")
+			}
+		}
+		if c.SignEndpoint != "" && c.PublicEndpoint != "" {
+			sign, _ := url.Parse(c.SignEndpoint)
+			public, _ := url.Parse(c.PublicEndpoint)
+			if strings.TrimSuffix(sign.EscapedPath(), "/") != strings.TrimSuffix(public.EscapedPath(), "/") {
+				return nil, errors.New("storage: signing and public paths must match")
 			}
 		}
 		s.remote = newRemote(c)
