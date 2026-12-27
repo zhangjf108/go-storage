@@ -15,6 +15,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
+	smithyendpoints "github.com/aws/smithy-go/endpoints"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 )
 
@@ -25,22 +26,33 @@ type remote struct {
 	bucket         *string
 }
 
+type publicEndpointResolver struct{}
+
+func (publicEndpointResolver) ResolveEndpoint(ctx context.Context, params s3.EndpointParameters) (smithyendpoints.Endpoint, error) {
+	// The public URL already addresses the bucket. Keep Bucket on the operation.
+	params.Bucket = nil
+	return s3.NewDefaultEndpointResolverV2().ResolveEndpoint(ctx, params)
+}
+
 func newRemote(c Config) *remote {
-	client := func(endpoint string) *s3.Client {
+	client := func(endpoint string, public bool) *s3.Client {
 		cfg := aws.Config{Region: c.Region, Credentials: credentials.NewStaticCredentialsProvider(c.AccessKey, c.Secret, c.SessionToken),
 			HTTPClient:                 &http.Client{Timeout: 2 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 			RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired, ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired}
 		return s3.NewFromConfig(cfg, func(o *s3.Options) {
 			o.UsePathStyle = c.PathStyle
+			if public {
+				o.EndpointResolverV2 = publicEndpointResolver{}
+			}
 			if endpoint != "" {
 				o.BaseEndpoint = &endpoint
 			}
 		})
 	}
-	api := client(c.Endpoint)
+	api := client(c.Endpoint, false)
 	play := api
 	if c.PublicEndpoint != "" {
-		play = client(c.PublicEndpoint)
+		play = client(c.PublicEndpoint, true)
 	}
 	return &remote{c.PreferChecksum, api, s3.NewPresignClient(play), &c.Bucket}
 }

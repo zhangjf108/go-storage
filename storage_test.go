@@ -192,7 +192,7 @@ func TestPublicEndpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	link, err := s.PresignGet(t.Context(), "dir/a +.mp3", time.Minute, true)
-	if err != nil || !strings.HasPrefix(link, "https://fixture.public.invalid/dir/a%20%2B.mp3?") || !strings.Contains(link, "X-Amz-Signature=") {
+	if err != nil || !strings.HasPrefix(link, "https://public.invalid/dir/a%20%2B.mp3?") || !strings.Contains(link, "X-Amz-Signature=") {
 		t.Fatal("wrong signed endpoint", err)
 	}
 }
