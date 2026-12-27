@@ -31,11 +31,13 @@ func (s *Store) validateLocal() error {
 	if e != nil {
 		return e
 	}
-	return r.Close()
+	defer r.Close()
+	s.root, e = r.Stat(".")
+	return e
 }
 
 func (s *Store) writeLocal(ctx context.Context, k string, src io.ReaderAt, size int64, o PutOptions) error {
-	r, e := os.OpenRoot(s.cfg.Root)
+	r, e := s.openRoot()
 	if e != nil {
 		return e
 	}
@@ -74,7 +76,7 @@ func (s *Store) writeLocal(ctx context.Context, k string, src io.ReaderAt, size 
 }
 
 func (s *Store) localDelete(k string) error {
-	r, e := os.OpenRoot(s.cfg.Root)
+	r, e := s.openRoot()
 	if e != nil {
 		return e
 	}
@@ -90,7 +92,12 @@ func (s *Store) localDelete(k string) error {
 }
 
 func (s *Store) open(k string) (*os.File, fs.FileInfo, error) {
-	f, e := os.OpenInRoot(s.cfg.Root, k)
+	r, e := s.openRoot()
+	if e != nil {
+		return nil, nil, e
+	}
+	defer r.Close()
+	f, e := r.Open(k)
 	if e != nil {
 		return nil, nil, e
 	}
@@ -218,4 +225,19 @@ func (s *Store) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Disposition", "attachment")
 	}
 	http.ServeContent(w, r, k, st.ModTime(), f)
+}
+
+var ErrRootUnavailable = errors.New("storage: root unavailable or replaced")
+
+func (s *Store) openRoot() (*os.Root, error) {
+	r, err := os.OpenRoot(s.cfg.Root)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrRootUnavailable, err)
+	}
+	info, err := r.Stat(".")
+	if err != nil || !os.SameFile(s.root, info) {
+		r.Close()
+		return nil, ErrRootUnavailable
+	}
+	return r, nil
 }

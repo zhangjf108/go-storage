@@ -27,6 +27,7 @@ type Config struct {
 	Driver, Region, Bucket, Endpoint, PublicEndpoint string
 	AccessKey, Secret, SessionToken                  string
 	PathStyle                                        bool
+	PreferChecksum                                   bool
 	Root, SigningKey                                 string
 }
 
@@ -41,10 +42,12 @@ type PutOptions struct {
 }
 
 type Store struct {
-	id     string
-	probed atomic.Bool
-	cfg    Config
-	remote *remote
+	root        fs.FileInfo
+	fingerprint string
+	id          string
+	probed      atomic.Bool
+	cfg         Config
+	remote      *remote
 }
 
 func New(c Config) (*Store, error) {
@@ -121,7 +124,7 @@ func (s *Store) put(ctx context.Context, k string, src io.ReaderAt, size int64, 
 	return s.Verify(ctx, k, size, digest)
 }
 
-// Verify compares stored bytes with the expected digest, including a full S3 readback.
+// Verify compares stored bytes with the expected digest, using a full S3 readback when needed.
 func (s *Store) Verify(ctx context.Context, k string, size int64, digest string) (Info, error) {
 	info, err := s.Head(ctx, k)
 	if err != nil {
@@ -131,6 +134,9 @@ func (s *Store) Verify(ctx context.Context, k string, size int64, digest string)
 		return Info{}, ErrIntegrity
 	}
 	if s.remote != nil {
+		if s.cfg.PreferChecksum && s.remote.matchesChecksum(ctx, k, digest) {
+			return info, nil
+		}
 		resp, err := s.Get(ctx, k, "")
 		if err != nil {
 			return Info{}, err

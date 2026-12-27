@@ -3,11 +3,14 @@ package storage
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -21,6 +24,7 @@ type Profiles struct {
 
 const namespace = "_storage/"
 
+var boundKey = regexp.MustCompile(`^~[0-9a-f]{24}/`)
 var identifier = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 var ErrProfile = errors.New("storage: unavailable profile")
 
@@ -53,6 +57,12 @@ func Load(filename string) (*Profiles, error) {
 			return nil, e
 		}
 		s.id = id
+		location := c.Region + "|" + c.Bucket + "|" + strings.TrimSuffix(c.Endpoint, "/")
+		if c.Driver == "local" {
+			location = filepath.Clean(c.Root)
+		}
+		sum := sha256.Sum256([]byte(c.Driver + "|" + location))
+		s.fingerprint = fmt.Sprintf("~%x/", sum[:12])
 		p.stores[id] = s
 	}
 	if len(p.stores) == 0 || p.active != "" && p.stores[p.active] == nil {
@@ -72,7 +82,7 @@ func (p *Profiles) Key(k string) string {
 	if p.Active() == "" {
 		return k
 	}
-	return namespace + p.active + "/" + k
+	return namespace + p.active + "/" + p.stores[p.active].fingerprint + k
 }
 
 // Resolve returns (nil,nil) only for legacy objects.
@@ -85,7 +95,11 @@ func (p *Profiles) Resolve(k string) (*Store, error) {
 	if !ok || rest == "" || p == nil || p.stores[id] == nil {
 		return nil, ErrProfile
 	}
-	return p.stores[id], nil
+	s := p.stores[id]
+	if boundKey.MatchString(rest) && !strings.HasPrefix(rest, s.fingerprint) {
+		return nil, ErrProfile
+	}
+	return s, nil
 }
 
 func (p *Profiles) ServeHTTP(w http.ResponseWriter, r *http.Request) {

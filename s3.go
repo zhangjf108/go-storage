@@ -2,6 +2,8 @@ package storage
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"io"
 	"net/http"
@@ -17,9 +19,10 @@ import (
 )
 
 type remote struct {
-	client *s3.Client
-	signer *s3.PresignClient
-	bucket *string
+	preferChecksum bool
+	client         *s3.Client
+	signer         *s3.PresignClient
+	bucket         *string
 }
 
 func newRemote(c Config) *remote {
@@ -39,7 +42,7 @@ func newRemote(c Config) *remote {
 	if c.PublicEndpoint != "" {
 		play = client(c.PublicEndpoint)
 	}
-	return &remote{api, s3.NewPresignClient(play), &c.Bucket}
+	return &remote{c.PreferChecksum, api, s3.NewPresignClient(play), &c.Bucket}
 }
 
 func classify(e error) error {
@@ -97,7 +100,12 @@ func (r *remote) get(ctx context.Context, k, br string) (*http.Response, error) 
 
 func (r *remote) delete(ctx context.Context, k string) error {
 	_, e := r.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: r.bucket, Key: &k})
-	return classify(e)
+	// A gateway 404 alone cannot prove the object is gone.
+	var api smithy.APIError
+	if errors.As(e, &api) && api.ErrorCode() == "NoSuchKey" {
+		return ErrNotFound
+	}
+	return e
 }
 
 func (r *remote) sign(ctx context.Context, k string, ttl time.Duration, download bool) (string, error) {
@@ -127,7 +135,11 @@ func (r *remote) put(ctx context.Context, k string, src io.ReaderAt, n int64, o 
 		return ErrUnsupported
 	}
 	if n <= partSize || o.IfAbsent {
-		_, e := r.client.PutObject(ctx, &s3.PutObjectInput{Bucket: r.bucket, Key: &k, ContentType: media, Metadata: meta, IfNoneMatch: cond, ContentLength: &n, Body: io.NewSectionReader(src, 0, n)})
+		var checksum *string
+		if r.preferChecksum {
+			checksum = aws.String(encodedDigest(o.SHA256))
+		}
+		_, e := r.client.PutObject(ctx, &s3.PutObjectInput{ChecksumSHA256: checksum, Bucket: r.bucket, Key: &k, ContentType: media, Metadata: meta, IfNoneMatch: cond, ContentLength: &n, Body: io.NewSectionReader(src, 0, n)})
 		return classify(e)
 	}
 	if n > 10000*int64(partSize) {
@@ -158,4 +170,13 @@ func (r *remote) put(ctx context.Context, k string, src io.ReaderAt, n int64, o 
 	_, e = r.client.CompleteMultipartUpload(ctx, &s3.CompleteMultipartUploadInput{Bucket: r.bucket, Key: &k, UploadId: start.UploadId, MultipartUpload: &types.CompletedMultipartUpload{Parts: parts}})
 	done = e == nil
 	return classify(e)
+}
+
+func encodedDigest(digest string) string {
+	b, _ := hex.DecodeString(digest)
+	return base64.StdEncoding.EncodeToString(b)
+}
+func (r *remote) matchesChecksum(ctx context.Context, k, digest string) bool {
+	out, err := r.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: r.bucket, Key: &k, ChecksumMode: types.ChecksumModeEnabled})
+	return err == nil && out.ChecksumSHA256 != nil && *out.ChecksumSHA256 == encodedDigest(digest)
 }

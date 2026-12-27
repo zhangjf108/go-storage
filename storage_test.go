@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -193,5 +194,89 @@ func TestPublicEndpoint(t *testing.T) {
 	link, err := s.PresignGet(t.Context(), "dir/a +.mp3", time.Minute, true)
 	if err != nil || !strings.HasPrefix(link, "https://fixture.public.invalid/dir/a%20%2B.mp3?") || !strings.Contains(link, "X-Amz-Signature=") {
 		t.Fatal("wrong signed endpoint", err)
+	}
+}
+
+func TestUnavailableRoot(t *testing.T) {
+	root := t.TempDir()
+	s, e := New(Config{Driver: "local", Root: root})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = os.Rename(root, root+".old"); e != nil {
+		t.Fatal(e)
+	}
+	defer os.Rename(root+".old", root)
+	check := func() {
+		if s.Delete(t.Context(), "obj") == nil {
+			t.Error("delete succeeded without original root")
+		}
+		if _, e := s.Exists(t.Context(), "obj"); e == nil {
+			t.Error("unavailable root treated as missing key")
+		}
+	}
+	check()
+	if e = os.Mkdir(root, 0700); e != nil {
+		t.Fatal(e)
+	}
+	defer os.Remove(root)
+	check()
+}
+
+func TestProfileBinding(t *testing.T) {
+	cfg := t.TempDir() + "/profiles"
+	load := func(bucket, secret string) *Profiles {
+		raw := `{"Active":"one","Stores":{"one":{"Driver":"s3","Region":"us-east-1","Bucket":"` + bucket + `","AccessKey":"test","Secret":"` + secret + `"}}}`
+		if err := os.WriteFile(cfg, []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		p, err := Load(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	key := load("first", "test").Key("file")
+	if _, err := load("second", "test").Resolve(key); !errors.Is(err, ErrProfile) {
+		t.Fatal(err)
+	}
+	p := load("first", "rotated")
+	for _, k := range []string{key, "_storage/one/file"} {
+		if s, err := p.Resolve(k); err != nil || s == nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestServerChecksum(t *testing.T) {
+	for _, available := range []bool{false, true} {
+		var reads atomic.Int32
+		const digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.Method {
+			case "PUT":
+				if r.Header.Get("X-Amz-Checksum-Sha256") != encodedDigest(digest) {
+					t.Error("missing checksum")
+				}
+			case "HEAD":
+				w.Header().Set("Content-Length", "3")
+				w.Header().Set("X-Amz-Meta-Sha256", digest)
+				if available && r.Header.Get("X-Amz-Checksum-Mode") == "ENABLED" {
+					w.Header().Set("X-Amz-Checksum-Sha256", encodedDigest(digest))
+				}
+			case "GET":
+				reads.Add(1)
+				_, _ = w.Write([]byte("abc"))
+			}
+		}))
+		s, err := New(Config{Driver: "s3", Region: "us-east-1", Bucket: "test", AccessKey: "test", Secret: "test", Endpoint: srv.URL, PathStyle: true, PreferChecksum: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = s.Put(t.Context(), "file", strings.NewReader("abc"), 3, PutOptions{})
+		srv.Close()
+		if err != nil || available != (reads.Load() == 0) {
+			t.Fatal(available, reads.Load(), err)
+		}
 	}
 }
