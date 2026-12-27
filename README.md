@@ -3,11 +3,11 @@
 Go 1.27 对象存储 SDK，支持本地目录和 S3 兼容服务。
 
 ```sh
-go get github.com/zhangjf108/go-storage@v0.1.1
+go get github.com/zhangjf108/go-storage@v0.1.2
 ```
 
 使用 `import "github.com/zhangjf108/go-storage"`，包名为 storage。
-从 [本地](examples/local.json) 或 [S3](examples/storage.json) 示例创建私有配置文件，填入自己的凭据。本地目录需预先建立，SigningKey 至少 32 字节。将 Profiles 作为 HTTP handler 挂载到 PublicEndpoint 对应的路径，并用 Profiles.Key 生成对象键。
+业务系统可通过 `storage.NewProfiles(active, stores)` 直接加载数据库配置。也可以从 [本地](examples/local.json) 或 [S3](examples/storage.json) 示例创建私有配置文件，填入自己的凭据。本地目录需预先建立，SigningKey 至少 32 字节。将 Profiles 作为 HTTP handler 挂载到 PublicEndpoint 对应的路径，并用 Profiles.Key 生成对象键。
 
 ```sh
 go run ./cmd/storage-check -config /path/to/storage.json -conditional

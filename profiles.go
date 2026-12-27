@@ -47,8 +47,13 @@ func Load(filename string) (*Profiles, error) {
 	if d.Decode(&cfg) != nil || d.Decode(new(any)) != io.EOF {
 		return nil, ErrProfile
 	}
-	p := &Profiles{active: cfg.Active, stores: make(map[string]*Store)}
-	for id, c := range cfg.Stores {
+	return NewProfiles(cfg.Active, cfg.Stores)
+}
+
+// NewProfiles builds an immutable routing table from application configuration.
+func NewProfiles(active string, stores map[string]Config) (*Profiles, error) {
+	p := &Profiles{active: active, stores: make(map[string]*Store)}
+	for id, c := range stores {
 		if !identifier.MatchString(id) || c.Driver == "local" && c.PublicEndpoint == "" {
 			return nil, ErrProfile
 		}
