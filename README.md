@@ -3,7 +3,7 @@
 Go 1.27 对象存储 SDK，支持本地目录和 S3 兼容服务。
 
 ```sh
-go get github.com/zhangjf108/go-storage@v0.1.2
+go get github.com/zhangjf108/go-storage@v0.2.0
 ```
 
 使用 `import "github.com/zhangjf108/go-storage"`，包名为 storage。
@@ -36,6 +36,12 @@ Put 从 io.ReaderAt 偏移 0 读取指定长度，调用期间源文件应保持
 
 Get 接受单段 HTTP Range 或空字符串，调用方关闭返回的 Body。另提供 Head、Exists、Verify、Delete、PresignGet、Check。使用 errors.Is 判断 ErrExists、ErrNotFound、ErrRange、ErrIntegrity 和 ErrUnsupported。签名有效期 1 秒至 7 天。
 
+## S3 业务前缀
+
+在 Stores 的 S3 实例中设置 `"Prefix": "media/"` 后，`profiles.Key("audio/a.mp3")` 返回 `media/audio/a.mp3`。前缀末尾的斜杠可省略。将返回的完整键用于 Resolve、Put 和后续读写。直接调用 Store.Put 不会自动添加前缀。
+
+业务前缀不能占用 `_storage/`，各实例的前缀不能相同或互相包含。启用前请确认该目录没有需要按旧逻辑路由的对象。业务前缀键不含位置指纹，需保留前缀与存储位置的对应关系。已有 `_storage/` 键仍按原规则解析。省略 Prefix 或留空时，S3 原样使用传入的键。Resolve 优先匹配历史命名空间和显式前缀，其余键交给当前无前缀的活动 S3 实例。请避开保留路径。切换活动实例前需迁移无前缀对象或另行保存路由信息。
+
 ## 开发
 
 ```sh
@@ -45,4 +51,4 @@ go vet ./...
 STORAGE_MOTO=1 go test -race -count=1 ./...
 ```
 
-新键包含位置指纹，绑定驱动、本地绝对路径或 S3 Region、Bucket 和读写 Endpoint。更换这些字段需新建实例，保留原实例供历史读取。可轮换凭据及 PublicEndpoint。旧键没有指纹，仍依赖原配置。使用 Profiles.Resolve 定位存储，独立 Store 不解析实例标识。升级时先升级所有读取端，再启用新写入。运行中本地根目录消失或被替换会返回 ErrRootUnavailable。
+本地新键和历史 S3 指纹键包含位置指纹，绑定驱动、本地绝对路径或 S3 Region、Bucket 和读写 Endpoint。更换这些字段需新建实例，保留原实例供历史读取。可轮换凭据及 PublicEndpoint。旧键没有指纹，仍依赖原配置。使用 Profiles.Resolve 定位存储，独立 Store 不解析实例标识。升级时先升级所有读取端，再启用新写入。运行中本地根目录消失或被替换会返回 ErrRootUnavailable。

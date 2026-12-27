@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-// Profiles binds new writes to Active. Historical keys always select their original ID.
+// Profiles routes objects by configured prefix or embedded profile ID.
 type Profiles struct {
 	active string
 	stores map[string]*Store
@@ -62,6 +62,19 @@ func NewProfiles(active string, stores map[string]Config) (*Profiles, error) {
 			return nil, e
 		}
 		s.id = id
+		if c.Prefix != "" {
+			dir := strings.TrimSuffix(c.Prefix, "/")
+			prefix := dir + "/"
+			if c.Driver != "s3" || validate(context.Background(), prefix+"x") != nil || strings.HasPrefix(prefix, namespace) {
+				return nil, ErrProfile
+			}
+			for _, other := range p.stores {
+				if prev := other.cfg.Prefix; prev != "" && (strings.HasPrefix(prefix, prev) || strings.HasPrefix(prev, prefix)) {
+					return nil, ErrProfile
+				}
+			}
+			s.cfg.Prefix = prefix
+		}
 		location := c.Region + "|" + c.Bucket + "|" + strings.TrimSuffix(c.Endpoint, "/")
 		if c.Driver == "local" {
 			location = filepath.Clean(c.Root)
@@ -87,13 +100,27 @@ func (p *Profiles) Key(k string) string {
 	if p.Active() == "" {
 		return k
 	}
-	return namespace + p.active + "/" + p.stores[p.active].fingerprint + k
+	s := p.stores[p.active]
+	if s.remote != nil {
+		return s.cfg.Prefix + k
+	}
+	return namespace + p.active + "/" + s.fingerprint + k
 }
 
-// Resolve returns (nil,nil) only for legacy objects.
+// Resolve checks historical keys and explicit prefixes before falling back to active unprefixed S3.
 func (p *Profiles) Resolve(k string) (*Store, error) {
 	tail, ok := strings.CutPrefix(k, namespace)
 	if !ok {
+		if p != nil {
+			for _, s := range p.stores {
+				if prefix := s.cfg.Prefix; prefix != "" && strings.HasPrefix(k, prefix) {
+					return s, nil
+				}
+			}
+			if s := p.stores[p.active]; s != nil && s.remote != nil && s.cfg.Prefix == "" {
+				return s, nil
+			}
+		}
 		return nil, nil
 	}
 	id, rest, ok := strings.Cut(tail, "/")

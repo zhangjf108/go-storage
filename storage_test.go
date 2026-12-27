@@ -236,7 +236,8 @@ func TestProfileBinding(t *testing.T) {
 		}
 		return p
 	}
-	key := load("first", "test").Key("file")
+	first := load("first", "test")
+	key := namespace + first.Active() + "/" + first.stores[first.Active()].fingerprint + "file"
 	if _, err := load("second", "test").Resolve(key); !errors.Is(err, ErrProfile) {
 		t.Fatal(err)
 	}

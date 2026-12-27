@@ -25,6 +25,7 @@ var (
 
 type Config struct {
 	Driver, Region, Bucket, Endpoint, PublicEndpoint string
+	Prefix                                          string
 	AccessKey, Secret, SessionToken                  string
 	PathStyle                                        bool
 	PreferChecksum                                   bool
